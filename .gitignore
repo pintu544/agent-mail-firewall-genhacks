@@ -1,0 +1,11 @@
+node_modules/
+.next/
+.env*
+spec/
+STATUS*.md
+CODEX-BRIEF.md
+PRODUCT.md
+AGENTS.md
+*.log
+.vercel/
+.vercel
