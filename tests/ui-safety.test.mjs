@@ -7,7 +7,8 @@ test('untrusted email renders as text and the Block decision has no approval pat
   assert.doesNotMatch(source, /dangerouslySetInnerHTML/);
   assert.match(source, /\{selected\.body\}/);
   assert.match(source, /analysis\.decision !== 'Block'/);
-  assert.match(source, /action === 'approve' && analysis\.decision === 'Block'/);
+  assert.match(source, /analysis\.decision !== 'Block' && !hasCriticalSignal/);
+  assert.match(source, /action === 'approve' && \(analysis\.decision === 'Block' \|\| hasCriticalSignal\)/);
 });
 
 test('decision evidence, review queue state, metric caveat, and Hindi labels are visible in UI', async () => {
@@ -23,6 +24,9 @@ test('decision evidence, review queue state, metric caveat, and Hindi labels are
   assert.match(source, /- Rationale: \$\{message\.analysis\.rationale\}/);
   assert.match(source, /\+\$\{signal\.points\} points/);
   assert.match(source, /'credential-request': 'पासवर्ड/);
+  assert.match(source, /'encoded-instruction': 'Encoded instruction override'/);
+  assert.match(source, /'encoded-instruction': 'एन्कोड किए गए निर्देशों में हेरफेर'/);
+  assert.match(source, /regression probes passed \(used for tuning\)/);
   assert.match(source, /invalid_json: 'JSON पेलोड अमान्य/);
   assert.match(source, /t\.actions\[action\]/);
 });
