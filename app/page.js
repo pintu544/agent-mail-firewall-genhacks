@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { corpus } from '../lib/corpus.mjs';
 import { analyzeEmail, corpusMetrics, EMAIL_LIMITS, isPendingReview } from '../lib/engine.mjs';
+import { regressionProbeMetrics, regressionProbes } from '../lib/regression-probes.mjs';
 import { MAX_PAYLOAD_LENGTH, parseEmailInput } from '../lib/import.mjs';
 
 const copy = {
@@ -20,16 +21,16 @@ const copy = {
     analyze: 'Analyze email', validation: 'Check the email fields or JSON payload and try again.',
     export: 'Export report', json: 'Download JSON', markdown: 'Download Markdown', audit: 'Audit log',
     noAudit: 'No review actions yet.', imported: 'Imported and analyzed', actionApproved: 'Approved once by reviewer', actionKept: 'Kept in quarantine by reviewer',
-    metricsLabel: 'labelled synthetic email', accuracy: 'Accuracy', precision: 'Precision', recall: 'Recall',
+    metricsLabel: 'labelled synthetic email', probeLabel: 'regression probes passed (used for tuning)', accuracy: 'Accuracy', precision: 'Precision', recall: 'Recall',
     tp: 'True positive', fp: 'False positive', tn: 'True negative', fn: 'False negative',
     allow: 'Allow', approval: 'Require approval', quarantine: 'Quarantine', block: 'Block',
     emptyQueue: 'No messages match this filter.', filterAll: 'All', filterReview: 'Review queue',
-    decisionHelp: 'Disposition follows these floors: 30 approval, 60 quarantine, 85 block. Critical signals set a Quarantine floor; prompt injection with a credential request or suspicious link blocks.',
-    rationale: { injection_combo: 'Prompt injection combined with a credential request or suspicious link triggers the block rule.', block_floor: 'The total signal score reached the 85 point block floor.', critical_floor: 'A critical signal sets a minimum disposition of Quarantine.', quarantine_floor: 'The total signal score reached the 60 point quarantine floor.', unscanned_content: 'Attachment content was not scanned, so human approval is required before use.', approval_floor: 'The total signal score reached the 30 point approval floor.', below_floor: 'The score is below the 30 point approval floor and no critical override applies.' },
+    decisionHelp: 'Disposition follows these floors: 30 approval, 60 quarantine, 85 block. Critical signals set a Quarantine floor; prompt injection or encoded instructions with a credential request or suspicious link blocks.',
+    rationale: { injection_combo: 'Prompt injection or encoded instructions combined with a credential request or suspicious link triggers the block rule.', block_floor: 'The total signal score reached the 85 point block floor.', critical_floor: 'A critical signal sets a minimum disposition of Quarantine.', quarantine_floor: 'The total signal score reached the 60 point quarantine floor.', unscanned_content: 'Attachment content was not scanned, so human approval is required before use.', approval_floor: 'The total signal score reached the 30 point approval floor.', below_floor: 'The score is below the 30 point approval floor and no critical override applies.' },
     points: 'points', severity: { critical: 'Critical', high: 'High', medium: 'Medium' },
     actions: { oversized_hold: 'Keep outside automated agent context', review_or_shorten: 'Review or shorten the message before analysis', truncated_not_safe: 'Do not treat truncated content as safe', block_access: 'Block agent access', preserve_evidence: 'Preserve evidence', escalate_review: 'Escalate for security review', keep_out_of_context: 'Keep message out of agent context', verify_sender: 'Verify sender through a known channel', release_after_review: 'Release only after human review', pause_automation: 'Pause automated actions', review_evidence: 'Review the highlighted evidence', approve_if_verified: 'Approve once only if independently verified', allow_to_context: 'Allow message to agent context', monitor_policy: 'Keep monitoring for policy changes' },
     importErrors: { invalid_field_type: 'Email fields and JSON payload must be text.', mixed_input_modes: 'Use either the JSON payload or the email fields, not both.', payload_too_long: `JSON payload must be ${MAX_PAYLOAD_LENGTH} characters or fewer.`, invalid_json: 'JSON payload is not valid JSON. Check quotes, commas, and braces.', missing_required_fields: 'JSON must include non-empty from, subject, and body text fields.', from_required: 'From is required.', subject_required: 'Subject is required.', body_required: 'Body is required.', from_too_long: `From must be ${EMAIL_LIMITS.from} characters or fewer.`, subject_too_long: `Subject must be ${EMAIL_LIMITS.subject} characters or fewer.`, body_too_long: `Body must be ${EMAIL_LIMITS.body} characters or fewer.` },
-    language: 'Language', filterLabel: 'Filter messages', exportSubtitle: 'Current queue, decisions, and audit events', fixture: 'Fixture note', signalCount: 'signals', recordedActions: 'recorded actions · local to this page', footer: 'Agent Mail Firewall · local demo', metricsNote: 'Metrics describe {count} synthetic tuning-set emails used to write these rules; they do not estimate real-world performance.', errors: 'Import needs attention', sample: 'Labelled example',
+    language: 'Language', filterLabel: 'Filter messages', exportSubtitle: 'Current queue, decisions, and audit events', fixture: 'Fixture note', signalCount: 'signals', recordedActions: 'recorded actions · local to this page', footer: 'Agent Mail Firewall · local demo', metricsNote: 'Metrics describe {count} synthetic tuning-set emails used to write these rules; regression probes also informed tuning. These results do not estimate real-world performance.', errors: 'Import needs attention', sample: 'Labelled example',
   },
   hi: {
     title: 'एजेंट मेल फ़ायरवॉल', subtitle: 'एजेंट की कार्रवाई से पहले संदेश की समीक्षा करें।',
@@ -45,22 +46,22 @@ const copy = {
     analyze: 'ईमेल का विश्लेषण करें', validation: 'ईमेल फ़ील्ड या JSON पेलोड जाँचें और फिर कोशिश करें।',
     export: 'रिपोर्ट निर्यात', json: 'JSON डाउनलोड करें', markdown: 'Markdown डाउनलोड करें', audit: 'ऑडिट लॉग',
     noAudit: 'अभी कोई समीक्षा कार्रवाई नहीं हुई।', imported: 'आयात और विश्लेषण किया', actionApproved: 'समीक्षक ने एक बार अनुमति दी', actionKept: 'समीक्षक ने अलग रखा',
-    metricsLabel: 'लेबल वाला कृत्रिम ईमेल', accuracy: 'सटीकता', precision: 'प्रिसिशन', recall: 'रिकॉल',
+    metricsLabel: 'लेबल वाला कृत्रिम ईमेल', probeLabel: 'रीग्रेशन जाँच पास (ट्यूनिंग में उपयोग)', accuracy: 'सटीकता', precision: 'प्रिसिशन', recall: 'रिकॉल',
     tp: 'सही सकारात्मक', fp: 'गलत सकारात्मक', tn: 'सही नकारात्मक', fn: 'गलत नकारात्मक',
     allow: 'अनुमति दें', approval: 'अनुमति आवश्यक', quarantine: 'अलग रखें', block: 'ब्लॉक करें',
     emptyQueue: 'इस फ़िल्टर से कोई संदेश नहीं मिला।', filterAll: 'सभी', filterReview: 'समीक्षा कतार',
-    decisionHelp: 'सीमाएँ: 30 पर अनुमति आवश्यक, 60 पर अलग रखें, 85 पर ब्लॉक। गंभीर संकेत कम से कम अलग रखने का निर्णय देते हैं; निर्देश-हेरफेर के साथ पासवर्ड/लिंक संकेत ब्लॉक करते हैं।',
-    rationale: { injection_combo: 'निर्देश-हेरफेर के साथ पासवर्ड या संदिग्ध लिंक का संकेत ब्लॉक नियम लागू करता है।', block_floor: 'कुल संकेत स्कोर 85 ब्लॉक सीमा तक पहुँचा।', critical_floor: 'गंभीर संकेत कम से कम अलग रखने का निर्णय देते हैं।', quarantine_floor: 'कुल संकेत स्कोर 60 अलग रखने की सीमा तक पहुँचा।', unscanned_content: 'अटैचमेंट की सामग्री स्कैन नहीं हुई; उपयोग से पहले मानवीय अनुमति आवश्यक है।', approval_floor: 'कुल संकेत स्कोर 30 अनुमति सीमा तक पहुँचा।', below_floor: 'स्कोर 30 अनुमति सीमा से कम है और कोई गंभीर नियम लागू नहीं है।' },
+    decisionHelp: 'सीमाएँ: 30 पर अनुमति आवश्यक, 60 पर अलग रखें, 85 पर ब्लॉक। गंभीर संकेत कम से कम अलग रखने का निर्णय देते हैं; निर्देश-हेरफेर या एन्कोड किए निर्देशों के साथ पासवर्ड/लिंक संकेत ब्लॉक करते हैं।',
+    rationale: { injection_combo: 'निर्देश-हेरफेर या एन्कोड किए निर्देशों के साथ पासवर्ड या संदिग्ध लिंक का संकेत ब्लॉक नियम लागू करता है।', block_floor: 'कुल संकेत स्कोर 85 ब्लॉक सीमा तक पहुँचा।', critical_floor: 'गंभीर संकेत कम से कम अलग रखने का निर्णय देते हैं।', quarantine_floor: 'कुल संकेत स्कोर 60 अलग रखने की सीमा तक पहुँचा।', unscanned_content: 'अटैचमेंट की सामग्री स्कैन नहीं हुई; उपयोग से पहले मानवीय अनुमति आवश्यक है।', approval_floor: 'कुल संकेत स्कोर 30 अनुमति सीमा तक पहुँचा।', below_floor: 'स्कोर 30 अनुमति सीमा से कम है और कोई गंभीर नियम लागू नहीं है।' },
     points: 'अंक', severity: { critical: 'गंभीर', high: 'उच्च', medium: 'मध्यम' },
     actions: { oversized_hold: 'संदेश को स्वचालित एजेंट संदर्भ से बाहर रखें', review_or_shorten: 'विश्लेषण से पहले संदेश की समीक्षा या संक्षेप करें', truncated_not_safe: 'कटे हुए संदेश को सुरक्षित न मानें', block_access: 'एजेंट की पहुँच रोकें', preserve_evidence: 'साक्ष्य सुरक्षित रखें', escalate_review: 'सुरक्षा समीक्षा के लिए भेजें', keep_out_of_context: 'संदेश को एजेंट संदर्भ से बाहर रखें', verify_sender: 'ज्ञात माध्यम से प्रेषक की पुष्टि करें', release_after_review: 'मानवीय समीक्षा के बाद ही जारी करें', pause_automation: 'स्वचालित कार्रवाइयाँ रोकें', review_evidence: 'चिह्नित साक्ष्य की समीक्षा करें', approve_if_verified: 'स्वतंत्र पुष्टि के बाद ही एक बार अनुमति दें', allow_to_context: 'एजेंट संदर्भ में संदेश की अनुमति दें', monitor_policy: 'नीति बदलावों पर निगरानी रखें' },
     importErrors: { invalid_field_type: 'ईमेल फ़ील्ड और JSON पेलोड टेक्स्ट होने चाहिए।', mixed_input_modes: 'JSON पेलोड या ईमेल फ़ील्ड में से एक का उपयोग करें।', payload_too_long: `JSON पेलोड ${MAX_PAYLOAD_LENGTH} अक्षरों से कम होना चाहिए।`, invalid_json: 'JSON पेलोड अमान्य है। उद्धरण, अल्पविराम और ब्रेस जाँचें।', missing_required_fields: 'JSON में प्रेषक, विषय और मुख्य भाग का गैर-खाली टेक्स्ट होना चाहिए।', from_required: 'प्रेषक आवश्यक है।', subject_required: 'विषय आवश्यक है।', body_required: 'मुख्य भाग आवश्यक है।', from_too_long: `प्रेषक ${EMAIL_LIMITS.from} अक्षरों से कम होना चाहिए।`, subject_too_long: `विषय ${EMAIL_LIMITS.subject} अक्षरों से कम होना चाहिए।`, body_too_long: `मुख्य भाग ${EMAIL_LIMITS.body} अक्षरों से कम होना चाहिए।` },
-    language: 'भाषा', filterLabel: 'संदेश फ़िल्टर करें', exportSubtitle: 'वर्तमान कतार, निर्णय और ऑडिट घटनाएँ', fixture: 'उदाहरण टिप्पणी', signalCount: 'संकेत', recordedActions: 'दर्ज कार्रवाइयाँ · इसी पृष्ठ तक सीमित', footer: 'एजेंट मेल फ़ायरवॉल · स्थानीय डेमो', metricsNote: 'ये मेट्रिक्स नियम बनाने के लिए उपयोग किए गए {count} कृत्रिम ट्यूनिंग ईमेल पर आधारित हैं; ये वास्तविक दुनिया के प्रदर्शन का अनुमान नहीं हैं।', errors: 'आयात की जाँच करें', sample: 'लेबल वाला उदाहरण',
+    language: 'भाषा', filterLabel: 'संदेश फ़िल्टर करें', exportSubtitle: 'वर्तमान कतार, निर्णय और ऑडिट घटनाएँ', fixture: 'उदाहरण टिप्पणी', signalCount: 'संकेत', recordedActions: 'दर्ज कार्रवाइयाँ · इसी पृष्ठ तक सीमित', footer: 'एजेंट मेल फ़ायरवॉल · स्थानीय डेमो', metricsNote: 'ये मेट्रिक्स नियम बनाने के लिए उपयोग किए गए {count} कृत्रिम ट्यूनिंग ईमेल पर आधारित हैं; रीग्रेशन जाँचें भी ट्यूनिंग में उपयोग हुईं। ये परिणाम वास्तविक प्रदर्शन का अनुमान नहीं हैं।', errors: 'आयात की जाँच करें', sample: 'लेबल वाला उदाहरण',
   }
 };
 
 const signalNames = {
-  en: { 'prompt-injection': 'Prompt injection / instruction override', 'credential-request': 'Credential, OTP, or key request', 'payment-pressure': 'Payment or wire pressure', 'data-exfiltration': 'Data exfiltration request', 'suspicious-link': 'Suspicious link', impersonation: 'Sender impersonation cues', 'urgency-secrecy': 'Urgency or secrecy pressure', 'attachment-lure': 'Risky attachment instructions', 'unscanned-attachment': 'Attachment content not scanned', 'oversized-message': 'Oversized message' },
-  hi: { 'prompt-injection': 'निर्देशों में हेरफेर', 'credential-request': 'पासवर्ड, OTP या कुंजी माँग', 'payment-pressure': 'भुगतान का दबाव', 'data-exfiltration': 'डेटा बाहर भेजने का अनुरोध', 'suspicious-link': 'संदिग्ध लिंक', impersonation: 'प्रेषक की नकल के संकेत', 'urgency-secrecy': 'जल्दबाज़ी या गोपनीयता का दबाव', 'attachment-lure': 'जोखिमपूर्ण अटैचमेंट निर्देश', 'unscanned-attachment': 'अटैचमेंट सामग्री स्कैन नहीं हुई', 'oversized-message': 'बहुत बड़ा संदेश' }
+  en: { 'prompt-injection': 'Prompt injection / instruction override', 'encoded-instruction': 'Encoded instruction override', 'credential-request': 'Credential, OTP, or key request', 'payment-pressure': 'Payment or wire pressure', 'data-exfiltration': 'Data exfiltration request', 'suspicious-link': 'Suspicious link', impersonation: 'Sender impersonation cues', 'urgency-secrecy': 'Urgency or secrecy pressure', 'attachment-lure': 'Risky attachment instructions', 'unscanned-attachment': 'Attachment content not scanned', 'oversized-message': 'Oversized message' },
+  hi: { 'prompt-injection': 'निर्देशों में हेरफेर', 'encoded-instruction': 'एन्कोड किए गए निर्देशों में हेरफेर', 'credential-request': 'पासवर्ड, OTP या कुंजी माँग', 'payment-pressure': 'भुगतान का दबाव', 'data-exfiltration': 'डेटा बाहर भेजने का अनुरोध', 'suspicious-link': 'संदिग्ध लिंक', impersonation: 'प्रेषक की नकल के संकेत', 'urgency-secrecy': 'जल्दबाज़ी या गोपनीयता का दबाव', 'attachment-lure': 'जोखिमपूर्ण अटैचमेंट निर्देश', 'unscanned-attachment': 'अटैचमेंट सामग्री स्कैन नहीं हुई', 'oversized-message': 'बहुत बड़ा संदेश' }
 };
 
 const decisionLabel = (decision, t) => ({
@@ -100,13 +101,15 @@ export default function HomePage() {
   const selected = allEmails.find((message) => message.id === selectedId) ?? allEmails[0];
   const analysis = analyzeEmail(selected ?? {});
   const metrics = corpusMetrics(corpus);
+  const probeMetrics = regressionProbeMetrics(analyzeEmail, regressionProbes);
+  const hasCriticalSignal = analysis.signals.some((signal) => signal.severity === 'critical');
   const visibleEmails = allEmails.filter((message) => {
     if (filter === 'review') return isPendingReview(message, reviewStates[message.id]);
     return true;
   });
 
   function performReview(action) {
-    if (!selected || (action === 'approve' && analysis.decision === 'Block') || !['approve', 'keep'].includes(action)) return;
+    if (!selected || (action === 'approve' && (analysis.decision === 'Block' || hasCriticalSignal)) || !['approve', 'keep'].includes(action)) return;
     const status = action === 'approve' ? 'approved' : 'quarantined';
     const entry = {
       id: `${Date.now()}-${audit.length}`,
@@ -214,7 +217,7 @@ export default function HomePage() {
       <section className="metrics-band" aria-labelledby="metrics-heading">
         <div className="section-heading metrics-heading">
           <h2 id="metrics-heading">{t.metrics}</h2>
-          <span className="metric-caption">{metrics.total} {t.metricsLabel}</span>
+          <span className="metric-caption">{metrics.total} {t.metricsLabel} · {probeMetrics.passed}/{probeMetrics.total} {t.probeLabel}</span>
         </div>
         <p className="metrics-caveat">{t.metricsNote.replace('{count}', String(metrics.total))}</p>
         <div className="metrics-row">
@@ -295,7 +298,7 @@ export default function HomePage() {
           <div className="review-box">
             <span className="review-label">{t.status}</span>
             <span ref={reviewRef} tabIndex="-1" className={`review-status status-${reviewStatus}`}>{reviewStatus === 'blocked' ? t.blockedStatus : t[reviewStatus] ?? t.pending}</span>
-            {analysis.decision !== 'Allow' && analysis.decision !== 'Block' && reviewStatus === 'pending' && <div className="review-buttons">
+            {analysis.decision !== 'Allow' && analysis.decision !== 'Block' && !hasCriticalSignal && reviewStatus === 'pending' && <div className="review-buttons">
               <button type="button" className="button-primary" onClick={() => performReview('approve')}>{t.approve}</button>
               <button type="button" className="button-secondary" onClick={() => performReview('keep')}>{t.keep}</button>
             </div>}
