@@ -1,5 +1,7 @@
 # Agent Mail Firewall
 
+**Live demo:** https://agent-mail-firewall-genhacks.vercel.app · **Demo video:** https://youtu.be/SS0nx_AGPLg
+
 A small, local demo of a deterministic policy firewall for an AI agent inbox. Select one of the labelled synthetic emails to see its risk score, matching rule evidence, safe next steps, and review controls. Paste an email or a sample Agentboxd-shaped JSON payload to analyze it in the browser.
 
 ## Run
